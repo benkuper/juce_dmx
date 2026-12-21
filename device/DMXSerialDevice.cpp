@@ -25,6 +25,7 @@ DMXSerialDevice::DMXSerialDevice(const String& name, Type type, bool canReceive)
 
 DMXSerialDevice::~DMXSerialDevice()
 {
+	clearDevice();
 	if (SerialManager::getInstanceWithoutCreating() != nullptr)
 	{
 		SerialManager::getInstance()->removeSerialManagerListener(this);
@@ -35,6 +36,7 @@ DMXSerialDevice::~DMXSerialDevice()
 
 bool DMXSerialDevice::setPortStatus(bool status)
 {
+	const ScopedLock lock(portLock);
 	if (dmxPort == nullptr)
 	{
 		isConnected->setValue(false);
@@ -51,7 +53,6 @@ bool DMXSerialDevice::setPortStatus(bool status)
 		if (!dmxPort->isOpen())
 		{
 			NLOGERROR(niceName, "Could not open port : " << dmxPort->info->port);
-			dmxPort = nullptr; //Avoid crash if SerialPort is busy
 		}
 		else
 		{
@@ -65,8 +66,9 @@ bool DMXSerialDevice::setPortStatus(bool status)
 		if (dmxPort->isOpen()) dmxPort->close();
 	}
 
-	isConnected->setValue(dmxPort->isOpen());
-	return dmxPort->isOpen();
+	const bool portIsOpen = dmxPort->isOpen();
+	isConnected->setValue(portIsOpen);
+	return portIsOpen;
 }
 
 void DMXSerialDevice::refreshEnabled()
@@ -76,6 +78,7 @@ void DMXSerialDevice::refreshEnabled()
 
 void DMXSerialDevice::setCurrentPort(SerialDevice* port)
 {
+	const ScopedLock lock(portLock);
 	if (dmxPort == port) return;
 
 	setPortStatus(false);
@@ -109,7 +112,9 @@ bool DMXSerialDevice::shouldHaveConnectionParam()
 
 void DMXSerialDevice::sendDMXValuesInternal(int net, int subnet, int universe, uint8* values, int numChannels)
 {
-	if (dmxPort == nullptr) return;
+	// Hold the port through the break, mark-after-break and data write.
+	const ScopedLock lock(portLock);
+	if (dmxPort == nullptr || dmxPort->port == nullptr) return;
 
 	if (dmxPort->port->isOpen())
 	{
@@ -117,7 +122,7 @@ void DMXSerialDevice::sendDMXValuesInternal(int net, int subnet, int universe, u
 		{
 			sendDMXValuesSerialInternal(net, subnet, universe, values, numChannels);
 		}
-		catch (std::exception e)
+		catch (const std::exception&)
 		{
 			LOGWARNING("Error sending values to DMX, maybe it has been disconnected ?");
 		}
@@ -130,6 +135,7 @@ void DMXSerialDevice::onContainerParameterChanged(Parameter* p)
 
 	if (p == portParam)
 	{
+		const ScopedLock lock(portLock);
 		SerialDevice* newDevice = portParam->getDevice();
 		SerialDevice* prevPort = dmxPort;
 		setCurrentPort(newDevice);
@@ -144,6 +150,7 @@ void DMXSerialDevice::onContainerParameterChanged(Parameter* p)
 
 void DMXSerialDevice::portAdded(SerialDeviceInfo* info)
 {
+	const ScopedLock lock(portLock);
 	if (dmxPort == nullptr && lastOpenedPortID == info->deviceID)
 	{
 		setCurrentPort(SerialManager::getInstance()->getPort(info));
@@ -152,6 +159,7 @@ void DMXSerialDevice::portAdded(SerialDeviceInfo* info)
 
 void DMXSerialDevice::portRemoved(SerialDeviceInfo* p)
 {
+	const ScopedLock lock(portLock);
 	if (dmxPort != nullptr && dmxPort->info == p) setCurrentPort(nullptr);
 }
 
@@ -163,9 +171,10 @@ void DMXSerialDevice::portClosed(SerialDevice*)
 {
 }
 
-void DMXSerialDevice::portRemoved(SerialDevice*)
+void DMXSerialDevice::portRemoved(SerialDevice* port)
 {
-	setCurrentPort(nullptr);
+	const ScopedLock lock(portLock);
+	if (dmxPort == port) setCurrentPort(nullptr);
 }
 
 void DMXSerialDevice::serialDataReceived(SerialDevice*, const var&)

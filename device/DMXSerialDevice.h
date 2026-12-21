@@ -52,4 +52,7 @@ public:
 	virtual void portClosed(SerialDevice *) override;
 	virtual void portRemoved(SerialDevice *) override;
 	virtual void serialDataReceived(SerialDevice* device, const var &data) override;
+
+private:
+	CriticalSection portLock;
 };

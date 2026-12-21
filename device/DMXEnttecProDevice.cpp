@@ -18,6 +18,7 @@ DMXEnttecProDevice::DMXEnttecProDevice() :
 
 DMXEnttecProDevice::~DMXEnttecProDevice()
 {
+	clearDevice();
 }
 
 void DMXEnttecProDevice::setPortConfig()
@@ -70,7 +71,7 @@ void DMXEnttecProDevice::serialDataReceived(SerialDevice* device, const var& dat
 {
 	if (!inputCC->enabled->boolValue()) return;
 	if (!data.isBinaryData()) {
-		dmxPort->setMode(SerialDevice::PortMode::RAW);
+		device->setMode(SerialDevice::PortMode::RAW);
 		return;
 	}
 
